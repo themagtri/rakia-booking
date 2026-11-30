@@ -14,7 +14,7 @@ const CONFIG = {
   CALENDAR_ID: 'primary',
   TIMEZONE: 'Asia/Jerusalem',
   MEETING_TITLE: 'מפגש אימון אישי – תוכנית רקיע',
-  OWNER_NAME: 'לורן זילברשטין',
+  OWNER_NAME: 'לורן זילברשטיין',
   DURATION_MINUTES: 50,       // אורך מפגש
   MIN_MINUTES_AHEAD: 60,      // עד כמה דקות לפני מועד עוד אפשר להירשם
   NOTIFY_OWNER: true,         // אימייל אליך על כל הרשמה חדשה
@@ -422,7 +422,7 @@ function json_(obj) {
 
 /* ================= אימיילים ================= */
 
-const SENDER_NAME = 'לורן זילברשטין · תוכנית רקיע';
+const SENDER_NAME = 'לורן זילברשטיין · תוכנית רקיע';
 
 const E_ = {
   bg: '#f2efe9', card: '#ffffff', ink: '#28322e', soft: '#4a5651', muted: '#8a928e', line: '#ebe6dd',
