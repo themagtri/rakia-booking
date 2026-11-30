@@ -100,6 +100,13 @@
     return city + " (GMT" + (off >= 0 ? "+" : "-") + Math.floor(a / 60) + (a % 60 ? ":" + String(a % 60).padStart(2, "0") : "") + ")";
   }
 
+  /** השעה המקומית בקצרה, למשל "23:00" או "01:00+1" (למחרת) / "22:00-1" (יום קודם) */
+  function localShort(dateStr, timeStr) {
+    const p = localParts(slotInstant(dateStr, timeStr));
+    if (p.date === dateStr) return p.time;
+    return p.time + (p.date > dateStr ? "+1" : "-1");
+  }
+
   function sameZoneAsIsrael() {
     const now = Date.now();
     return -new Date(now).getTimezoneOffset() === tzOffsetMinutes(now);
@@ -414,6 +421,8 @@
     $("ownerHint").hidden = !state.isOwner;
     renderOwnerTools();   // הכפתורים תלויים בחודש המוצג ובמועדים
     $("legendBooked").hidden = !state.isOwner;
+    $("legendTz").hidden = !(state.isOwner && !sameZoneAsIsrael());
+    $("legendTzName").textContent = "השעה אצלך · " + deviceZoneLabel();
 
     const grid = $("grid");
     grid.innerHTML = "";
@@ -451,13 +460,19 @@
       }
 
       let html = '<span class="num">' + +ds.slice(8) + '</span><span class="cchips">';
+      // לבעלים, כשהמחשב באזור זמן אחר: שעת ישראל בירוק + השעה המקומית באדום. כל השאר רואים רק את שעת ישראל.
+      const dual = state.isOwner && !sameZoneAsIsrael();
+      const ilHtml = (t) => (dual ? '<span class="il">' + t + "</span>" : t);
+      const locHtml = (t) => (dual ? '<span class="loc">' + localShort(ds, t) + "</span>" : "");
       chips.slice(0, MAX_CHIPS).forEach((c) => {
         if (c.kind === "free") {
-          html += '<button type="button" class="cchip free" data-t="' + c.t + '" tabindex="-1">' + c.t + "</button>";
+          html += '<button type="button" class="cchip free' + (dual ? " dual" : "") + '" data-t="' + c.t + '" tabindex="-1"' +
+            (dual ? ' title="' + c.t + " ישראל · " + localShort(ds, c.t) + ' אצלך"' : "") + ">" +
+            ilHtml(c.t) + locHtml(c.t) + "</button>";
         } else {
           const name = c.b ? escapeHtml(c.b.name.split(" ")[0]) : "";
-          html += '<button type="button" class="cchip booked" data-t="' + c.t + '" tabindex="-1" title="' +
-            (c.b ? escapeHtml(c.b.name) : "") + '">' + c.t + (name ? " <b>" + name + "</b>" : "") + "</button>";
+          html += '<button type="button" class="cchip booked' + (dual ? " dual" : "") + '" data-t="' + c.t + '" tabindex="-1" title="' +
+            (c.b ? escapeHtml(c.b.name) : "") + '">' + ilHtml(c.t) + (name ? " <b>" + name + "</b>" : "") + locHtml(c.t) + "</button>";
         }
       });
       if (chips.length > MAX_CHIPS) html += '<span class="more">+' + (chips.length - MAX_CHIPS) + "</span>";
@@ -484,7 +499,7 @@
     const b = bookingAt(ds, t);
     const same = sameZoneAsIsrael();
     let body = "<p><strong>" + fmtLongDate(ds) + "</strong> · " + t + " שעון ישראל" +
-      (same ? "" : '<br><span class="muted">' + localTime(ds, t) + " אצלך</span>") + "</p>";
+      (same ? "" : '<br><span class="loc-text">' + localTime(ds, t) + " אצלך</span>") + "</p>";
     if (b) {
       body += '<dl class="info">' +
         "<dt>שם</dt><dd>" + escapeHtml(b.name) + "</dd>" +
