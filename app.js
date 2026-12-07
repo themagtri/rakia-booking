@@ -412,6 +412,15 @@
     return { min, max };
   }
 
+  /** בחירת הבעלים איזו שעה להציג בלוח – נשמרת בדפדפן */
+  function tzMode() {
+    try { const v = localStorage.getItem("rakia-tz-mode"); if (v === "il" || v === "loc") return v; } catch (e) {}
+    return "both";
+  }
+  function setTzMode(v) {
+    try { localStorage.setItem("rakia-tz-mode", v); } catch (e) {}
+  }
+
   function renderCalendar() {
     const { y, m } = state.view;
     const { min, max } = monthBounds();
@@ -421,7 +430,18 @@
     $("ownerHint").hidden = !state.isOwner;
     renderOwnerTools();   // הכפתורים תלויים בחודש המוצג ובמועדים
     $("legendBooked").hidden = !state.isOwner;
-    $("legendTz").hidden = !(state.isOwner && !sameZoneAsIsrael());
+    const tzChoice = state.isOwner && !sameZoneAsIsrael();
+    const mode = tzChoice ? tzMode() : "il";
+    $("tzToggle").hidden = !tzChoice;
+    if (tzChoice) {
+      $("tzMine").textContent = "השעה שלי · " + deviceZoneLabel().split(" ")[0];
+      $("tzToggle").querySelectorAll("button").forEach((b) => {
+        b.classList.toggle("on", b.dataset.mode === mode);
+        b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+        b.onclick = () => { setTzMode(b.dataset.mode); renderCalendar(); };
+      });
+    }
+    $("legendTz").hidden = mode !== "both";
     $("legendTzName").textContent = "השעה אצלך · " + deviceZoneLabel();
 
     const grid = $("grid");
@@ -461,8 +481,10 @@
 
       let html = '<span class="num">' + +ds.slice(8) + '</span><span class="cchips">';
       // לבעלים, כשהמחשב באזור זמן אחר: שעת ישראל בירוק + השעה המקומית באדום. כל השאר רואים רק את שעת ישראל.
-      const dual = state.isOwner && !sameZoneAsIsrael();
-      const ilHtml = (t) => (dual ? '<span class="il">' + t + "</span>" : t);
+      // הבעלים בוחר בכפתור: שניהם / רק ישראל / רק השעה שלו
+      const dual = mode === "both";
+      const ilHtml = (t) => (mode === "loc" ? '<span class="loc-only">' + localShort(ds, t) + "</span>" :
+        dual ? '<span class="il">' + t + "</span>" : t);
       const locHtml = (t) => (dual ? '<span class="loc">' + localShort(ds, t) + "</span>" : "");
       chips.slice(0, MAX_CHIPS).forEach((c) => {
         if (c.kind === "free") {
