@@ -73,11 +73,16 @@ function doPost(e) {
               name: b.name, email: b.email, phone: people[b.email] ? people[b.email].phone : '',
               date: b.date, time: b.time, meetLink: b.meetLink
             }));
+          // רשימת המשתתפים, לקביעת מפגש בשביל מישהו שכבר נרשם בעבר
+          res.people = Object.keys(people).map(em => ({ email: em, fullName: people[em].fullName, phone: people[em].phone }))
+            .sort((a, b) => a.fullName.localeCompare(b.fullName, 'he'));
         }
         return json_(res);
       }
       case 'book':
         return json_(book_(body));
+      case 'ownerBook':
+        return json_(ownerBook_(body));
       case 'addSlots':
         return json_(addSlots_(body));
       case 'removeSlots':
@@ -105,9 +110,30 @@ function doPost(e) {
 function book_(body) {
   const user = verify_(body.idToken);
   if (!user) return { ok: false, error: 'auth' };
+  return createBooking_({ email: user.email, googleName: user.name, date: body.date, time: body.time,
+    fullName: body.fullName, phone: body.phone, byOwner: false });
+}
 
-  const date = String(body.date || '');
-  const time = String(body.time || '');
+/** קביעת מפגש על ידי המנהלת בשביל מישהו אחר (משתתף קיים או חדש) */
+function ownerBook_(body) {
+  const auth = requireOwner_(body);
+  if (auth.error) return { ok: false, error: auth.error };
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'email' };
+  return createBooking_({ email: email, googleName: '', date: body.date, time: body.time,
+    fullName: body.fullName, phone: body.phone, byOwner: true });
+}
+
+function cleanProfile_(fullName, phone) {
+  fullName = String(fullName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  phone = String(phone || '').trim().slice(0, 30);
+  if (fullName.split(' ').length < 2 || !/^[+\d][\d\s\-()]*$/.test(phone) || phone.replace(/\D/g, '').length < 9) return null;
+  return { fullName: fullName, phone: phone };
+}
+
+function createBooking_(o) {
+  const date = String(o.date || '');
+  const time = String(o.time || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return { ok: false, error: 'invalid' };
 
   const avail = availability_();
@@ -115,7 +141,8 @@ function book_(body) {
 
   const start = slotStart_(date, time);
   const minutesAhead = (start.getTime() - Date.now()) / 60000;
-  if (minutesAhead < CONFIG.MIN_MINUTES_AHEAD) return { ok: false, error: 'past' };
+  // נרשמים: לפחות שעה מראש. המנהלת: כל מועד שעוד לא עבר
+  if (minutesAhead < (o.byOwner ? 0 : CONFIG.MIN_MINUTES_AHEAD)) return { ok: false, error: 'past' };
   const end = new Date(start.getTime() + CONFIG.DURATION_MINUTES * 60000);
 
   const lock = LockService.getScriptLock();
@@ -124,31 +151,30 @@ function book_(body) {
     const active = activeBookings_();
     if (active.some(b => b.date === date && b.time === time)) return { ok: false, error: 'taken' };
     const month = date.slice(0, 7);
-    if (active.some(b => b.email === user.email && b.date.slice(0, 7) === month)) return { ok: false, error: 'limit' };
+    // מפגש אחד בחודש – המנהלת יכולה לקבוע גם מעבר למגבלה
+    if (!o.byOwner && active.some(b => b.email === o.email && b.date.slice(0, 7) === month)) return { ok: false, error: 'limit' };
 
-    // הרשמה ראשונה: חובה שם מלא וטלפון, ונשמרים בטבלת המשתתפים
-    let person = participants_()[user.email];
+    // משתתף חדש: חובה שם מלא וטלפון, ונשמרים בטבלת המשתתפים
+    let person = participants_()[o.email];
     const isNew = !person;
     if (!person) {
-      const fullName = String(body.fullName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-      const phone = String(body.phone || '').trim().slice(0, 30);
-      if (fullName.split(' ').length < 2 || !/^[+\d][\d\s\-()]*$/.test(phone) || phone.replace(/\D/g, '').length < 9) {
-        return { ok: false, error: 'profile' };
-      }
-      appendRow_(peopleSheet_(), [user.email, fullName, phone, user.name, new Date()], [0, 1, 2, 3]);
-      person = { fullName: fullName, phone: phone };
+      const p = cleanProfile_(o.fullName, o.phone);
+      if (!p) return { ok: false, error: 'profile' };
+      appendRow_(peopleSheet_(), [o.email, p.fullName, p.phone, o.googleName || (o.byOwner ? '(נוסף על ידי המנהלת)' : ''), new Date()], [0, 1, 2, 3]);
+      person = p;
     }
-    user.name = person.fullName;   // מכאן והלאה משתמשים בשם המלא שנמסר
+    const name = person.fullName;
 
     const id = Utilities.getUuid();
-    // אירוע ביומן שלך + הזמנה ליומן של המשתמש + קישור Google Meet
+    // אירוע ביומן שלך + הזמנה ליומן של המשתתף + קישור Google Meet
     const event = Calendar.Events.insert({
-      summary: CONFIG.MEETING_TITLE + ' – ' + user.name,
-      description: 'מפגש שנקבע דרך אתר ההרשמה.\nלשינוי מועד או לביטול יש לפנות ללורן בוואטסאפ, לא יאוחר מ-24 שעות לפני מועד המפגש.',
+      summary: CONFIG.MEETING_TITLE + ' – ' + name,
+      description: (o.byOwner ? 'מפגש שנקבע על ידי ' + CONFIG.OWNER_NAME + '.' : 'מפגש שנקבע דרך אתר ההרשמה.') +
+        '\nלשינוי מועד או לביטול יש לפנות ללורן בוואטסאפ, לא יאוחר מ-24 שעות לפני מועד המפגש.',
       start: { dateTime: start.toISOString(), timeZone: CONFIG.TIMEZONE },
       end: { dateTime: end.toISOString(), timeZone: CONFIG.TIMEZONE },
       attendees: [
-        { email: user.email, displayName: user.name },
+        { email: o.email, displayName: name },
         // גם את/ה ברשימת המשתתפים, ממתין/ה לאישור ידני ("כן") ביומן
         { email: ownerEmail_(), displayName: CONFIG.OWNER_NAME, responseStatus: 'needsAction' }
       ],
@@ -158,25 +184,25 @@ function book_(body) {
 
     const meetLink = event.hangoutLink || '';
     appendRow_(sheet_(), [
-      id, new Date(), user.email, user.name, date, time, event.id, meetLink, 'active',
-      minutesAhead <= 24 * 60 ? 'skip' : '',   // נרשם פחות מיום מראש – בלי תזכורת של 24 שעות
+      id, new Date(), o.email, name, date, time, event.id, meetLink, 'active',
+      minutesAhead <= 24 * 60 ? 'skip' : '',   // נקבע פחות מיום מראש – בלי תזכורת של 24 שעות
       minutesAhead <= 2 * 60 ? 'skip' : '',    // פחות משעתיים מראש – בלי תזכורת של שעתיים
-      ''
+      o.byOwner ? 'נקבע על ידי המנהלת' : ''
     ], [0, 2, 3, 4, 5, 6, 7, 8]);
     SpreadsheetApp.flush();
 
     const b = {
-      email: user.email, name: user.name, phone: person.phone, date: date, time: time,
+      email: o.email, name: name, phone: person.phone, date: date, time: time,
       meetLink: meetLink, duration: CONFIG.DURATION_MINUTES,
       iCalUID: event.iCalUID || '', eventLink: event.htmlLink || '', seq: event.sequence || 0
     };
     sendConfirmation_(b);
-    if (CONFIG.NOTIFY_OWNER) {
+    if (CONFIG.NOTIFY_OWNER && !o.byOwner) {
       b.isNew = isNew;
       b.sheetUrl = SpreadsheetApp.getActiveSpreadsheet().getUrl();
       sendOwnerNotice_(b);
     }
-    return { ok: true, booking: { date: date, time: time, meetLink: meetLink } };
+    return { ok: true, booking: { date: date, time: time, meetLink: meetLink, name: name, email: o.email, phone: person.phone } };
   } finally {
     lock.releaseLock();
   }

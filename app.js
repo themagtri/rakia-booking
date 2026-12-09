@@ -174,6 +174,7 @@
     state.profile = data.profile || null;
     state.isOwner = !!data.isOwner;
     state.all = data.all || [];
+    state.people = data.people || [];
   }
 
   function readCache(email) {
@@ -288,6 +289,11 @@
           state.all = [{ name: "דנה כהן", email: "dana@example.com", phone: "050-1234567", date: ds,
             time: state.slots[ds][0], meetLink: "https://meet.google.com/abc-defg-hij" }];
           state.taken.add(ds + " " + state.slots[ds][0]);
+          state.people = [
+            { fullName: "דנה כהן", phone: "050-1234567", email: "dana@example.com" },
+            { fullName: "הדר לוי", phone: "052-7654321", email: "hadar@example.com" },
+            { fullName: "יואב מזרחי", phone: "054-1112233", email: "yoav@example.com" }
+          ];
         }
         renderAccount(); renderAll();
       };
@@ -547,7 +553,7 @@
           e.stopPropagation();
           const t = chip.dataset.t;
           if (chip.classList.contains("booked")) return showBooking(ds, t);
-          if (state.isOwner) return selectDay(ds);
+          if (state.isOwner) { selectDay(ds); return ownerBookStart(ds, t); }
           state.selected = ds; renderCalendar(); renderSlots();
           if (!bookedThisMonth(ds)) confirmBooking(ds, t);
         };
@@ -795,7 +801,8 @@
           (same ? "" : ' · <span class="local-inline">' + localTime(ds, t) + " אצלך</span>") + "</span>" +
           (isTaken
             ? '<button type="button" class="booked-by" data-info="' + t + '">נקבע' + (b ? ": " + escapeHtml(b.name) : "") + " · פרטים</button>"
-            : '<button type="button" class="x" data-del="' + t + '" aria-label="סגירת המועד ' + t + '">סגירה</button>') +
+            : '<button type="button" class="ob" data-ob="' + t + '">קביעה למישהו</button>' +
+              '<button type="button" class="x" data-del="' + t + '" aria-label="סגירת המועד ' + t + '">סגירה</button>') +
           "</li>";
       }).join("") + "</ul>";
       if (times.some((t) => !state.taken.has(ds + " " + t))) {
@@ -848,6 +855,7 @@
 
     box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => removeSlots([[ds, b.dataset.del]])));
     box.querySelectorAll("[data-info]").forEach((b) => (b.onclick = () => showBooking(ds, b.dataset.info)));
+    box.querySelectorAll("[data-ob]").forEach((b) => (b.onclick = () => ownerBookStart(ds, b.dataset.ob)));
     if ($("delDay")) $("delDay").onclick = () => {
       const free = freeTimes(ds).filter((t) => !state.taken.has(ds + " " + t));
       if (confirm("לסגור " + free.length + " מועדים פנויים ב" + fmtLongDate(ds) + "?")) removeSlots(free.map((t) => [ds, t]));
@@ -1143,6 +1151,136 @@
     }
   }
 
+  /* ===== קביעת מפגש על ידי המנהלת בשביל מישהו אחר ===== */
+
+  function slotLine(ds, t) {
+    return "<p><strong>" + fmtLongDate(ds) + "</strong> בשעה <strong>" + t + "</strong>" +
+      (sameZoneAsIsrael() ? "" : ' <span class="loc-text">(' + localTime(ds, t) + " אצלך)</span>") + "</p>";
+  }
+
+  function ownerBookStart(ds, t) {
+    if (!(state.people || []).length) return ownerBookNew(ds, t);
+    modal("קביעת מפגש בשביל מישהו",
+      slotLine(ds, t) + '<p class="muted">למי קובעים את המפגש?</p>' +
+      '<div class="ob-choice">' +
+      '<button type="button" class="ob-card" id="obExisting"><b>מישהו שכבר נרשם</b><span>בחירה מרשימת המשתתפים (' + state.people.length + ")</span></button>" +
+      '<button type="button" class="ob-card" id="obNew"><b>משתתף חדש</b><span>שם מלא, טלפון ואימייל</span></button></div>',
+      [{ label: "ביטול", onClick: closeModal }]);
+    $("obExisting").onclick = () => ownerBookExisting(ds, t);
+    $("obNew").onclick = () => ownerBookNew(ds, t);
+    $("obExisting").focus();
+  }
+
+  function ownerBookExisting(ds, t) {
+    const month = ds.slice(0, 7);
+    const hasThisMonth = (em) => (state.all || []).some((b) => b.email === em && b.date.slice(0, 7) === month);
+    let chosen = null;
+    modal("בחירת משתתף",
+      slotLine(ds, t) +
+      '<input type="search" id="obSearch" class="ob-search" placeholder="חיפוש לפי שם, טלפון או אימייל" autocomplete="off">' +
+      '<ul class="people-list" id="obList"></ul><p class="field-error" id="fError" hidden></p>',
+      [
+        { label: "קביעת המפגש", primary: true, onClick: (e) => {
+          if (!chosen) { $("fError").textContent = "נא לבחור משתתף מהרשימה."; $("fError").hidden = false; return; }
+          ownerBook(ds, t, { email: chosen.email }, e.target, chosen.fullName);
+        } },
+        { label: "חזרה", onClick: () => ownerBookStart(ds, t) }
+      ]);
+    const draw = () => {
+      const q = $("obSearch").value.trim().toLowerCase();
+      const qd = q.replace(/\D/g, "");
+      const list = state.people.filter((p) => !q ||
+        p.fullName.toLowerCase().includes(q) || p.email.includes(q) || (qd && String(p.phone).replace(/\D/g, "").includes(qd)));
+      $("obList").innerHTML = list.length ? list.map((p, i) =>
+        '<li><button type="button" data-i="' + state.people.indexOf(p) + '" aria-pressed="' + (chosen === p) + '">' +
+        "<b>" + escapeHtml(p.fullName) + "</b>" +
+        '<span dir="ltr">' + escapeHtml(p.phone) + "</span>" +
+        '<span class="em" dir="ltr">' + escapeHtml(p.email) + "</span>" +
+        (hasThisMonth(p.email) ? '<span class="warn">כבר יש לו/ה מפגש החודש</span>' : "") +
+        "</button></li>").join("") : '<li class="muted small">לא נמצאו משתתפים.</li>';
+      $("obList").querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => {
+        chosen = state.people[+b.dataset.i];
+        $("fError").hidden = true;
+        draw();
+      }));
+    };
+    $("obSearch").oninput = draw;
+    draw();
+    $("obSearch").focus();
+  }
+
+  function ownerBookNew(ds, t) {
+    modal("משתתף חדש",
+      slotLine(ds, t) +
+      '<label class="field">שם מלא<input id="fFullName" type="text" autocomplete="off" maxlength="80"></label>' +
+      '<label class="field">מספר טלפון<input id="fPhone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" dir="ltr" placeholder="050-0000000"></label>' +
+      '<label class="field">אימייל<input id="fEmail" type="email" inputmode="email" autocomplete="off" maxlength="120" dir="ltr" placeholder="name@gmail.com"></label>' +
+      '<p class="field-error" id="fError" hidden></p>' +
+      '<p class="muted small">יישלח אליו/ה אימייל אישור עם הזמנה ליומן וקישור ל-Google Meet, ותזכורות כרגיל.</p>',
+      [
+        { label: "קביעת המפגש", primary: true, onClick: (e) => {
+          const p = readProfileForm();
+          if (!p) return;
+          const email = $("fEmail").value.trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            $("fError").textContent = "נא לכתוב כתובת אימייל תקינה."; $("fError").hidden = false; return;
+          }
+          const known = (state.people || []).find((x) => x.email === email);
+          if (known && e.target.dataset.sure !== email) {
+            $("fError").textContent = "האימייל הזה כבר רשום אצלך בשם " + known.fullName +
+              ". המפגש ייקבע עם הפרטים השמורים שלו/ה. לחצו שוב כדי לאשר.";
+            $("fError").hidden = false; e.target.dataset.sure = email; return;
+          }
+          ownerBook(ds, t, { email, fullName: p.fullName, phone: p.phone }, e.target, known ? known.fullName : p.fullName);
+        } },
+        { label: "חזרה", onClick: () => ((state.people || []).length ? ownerBookStart(ds, t) : closeModal()) }
+      ]);
+    $("fFullName").focus();
+  }
+
+  async function ownerBook(ds, t, who, btn, name) {
+    if (state.busy) return;
+    state.busy = true;
+    btn.disabled = true; btn.textContent = "קובעים...";
+    try {
+      let res;
+      if (DEMO) {
+        await new Promise((r) => setTimeout(r, 500));
+        const p = state.people.find((x) => x.email === who.email) || who;
+        res = { ok: true, booking: { date: ds, time: t, name: p.fullName, email: who.email, phone: p.phone, meetLink: "https://meet.google.com/abc-defg-hij" } };
+      } else {
+        res = await api(Object.assign({ action: "ownerBook", idToken: state.user.token, date: ds, time: t }, who));
+      }
+      if (res.ok) {
+        const b = res.booking;
+        state.taken.add(ds + " " + t);
+        state.all.push({ name: b.name, email: b.email, phone: b.phone, date: b.date, time: b.time, meetLink: b.meetLink });
+        state.all.sort((a, c) => (a.date + a.time).localeCompare(c.date + c.time));
+        if (!state.people.some((x) => x.email === b.email)) {
+          state.people.push({ fullName: b.name, phone: b.phone, email: b.email });
+          state.people.sort((a, c) => a.fullName.localeCompare(c.fullName, "he"));
+        }
+        renderAll();
+        modal("המפגש נקבע",
+          "<p><strong>" + escapeHtml(b.name || name) + "</strong></p>" + slotLine(ds, t) +
+          '<p class="muted">נשלח אימייל אישור ל-<bdi>' + escapeHtml(b.email) + "</bdi> עם הזמנה ליומן וקישור ל-Google Meet. התזכורות יישלחו כרגיל." +
+          (DEMO ? "<br>(מצב הדגמה: לא נשלח אימייל)" : "") + "</p>",
+          [{ label: "סגירה", primary: true, onClick: closeModal }]);
+      } else {
+        if (res.error === "taken" || res.error === "invalid") { await loadInit(); renderAll(); }
+        modal("לא הצלחנו לקבוע", "<p>" + (res.error === "bad_request"
+          ? "צריך לעדכן את קוד השרת כדי להשתמש באפשרות הזו."
+          : errorText(res.error)) + "</p>",
+          [{ label: "סגירה", primary: true, onClick: closeModal }]);
+      }
+    } catch (e) {
+      modal("שגיאה", "<p>משהו השתבש בחיבור. נסו שוב בעוד רגע.</p>",
+        [{ label: "סגירה", primary: true, onClick: closeModal }]);
+    } finally {
+      state.busy = false;
+    }
+  }
+
   function errorText(code) {
     return ({
       auth: "פג תוקף ההתחברות. התנתקו והתחברו שוב, ואז נסו שוב.",
@@ -1151,7 +1289,8 @@
       limit: "כבר נרשמתם למפגש בחודש הזה. אפשר להירשם למפגש אחד בכל חודש.",
       invalid: "המועד הזה כבר לא זמין.",
       past: "המועד הזה כבר עבר.",
-      profile: "חסרים שם מלא או מספר טלפון. נסו שוב."
+      profile: "חסרים שם מלא או מספר טלפון. נסו שוב.",
+      email: "כתובת האימייל לא תקינה."
     })[code] || "משהו השתבש. נסו שוב בעוד רגע.";
   }
 
