@@ -234,7 +234,47 @@
     renderAll();
   }
 
+  /** דפדפן פנימי של אפליקציה (וואטסאפ, אינסטגרם, פייסבוק...) – שם Google חוסמת התחברות */
+  function inAppBrowser() {
+    const ua = navigator.userAgent || "";
+    if (/[?&]inapp\b/.test(location.search)) return /iPhone|iPad|iPod/.test(ua) ? "ios" : "android"; // לבדיקה
+    const known = /WhatsApp|FBAN|FBAV|FB_IAB|FBIOS|Instagram|Line\/|Snapchat|TikTok|musical_ly|BytedanceWebview|Twitter|LinkedInApp|Telegram|GSA\//i.test(ua);
+    if (/Android/i.test(ua)) return known || /; wv\)/.test(ua) ? "android" : "";
+    if (/iPhone|iPad|iPod/i.test(ua)) return known || !/Safari\//.test(ua) ? "ios" : "";
+    return "";
+  }
+
+  function showInAppNotice(kind) {
+    const url = location.href.replace(/[?&]inapp\b/, "").replace(/\?$/, "");
+    const box = document.createElement("div");
+    box.className = "inapp";
+    const steps = kind === "android"
+      ? "לחצו על הכפתור למטה כדי לפתוח את האתר ב-Chrome, או על <b>⋮</b> למעלה ← <b>פתיחה בדפדפן</b>."
+      : "לחצו על <b>⋯</b> או על סמל השיתוף ← <b>פתיחה ב-Safari</b>. אפשר גם להעתיק את הקישור ולהדביק ב-Safari.";
+    box.innerHTML =
+      "<p><b>נראה שהאתר נפתח מתוך אפליקציה (למשל וואטסאפ).</b> Google לא מאפשרת להתחבר מתוך הדפדפן של האפליקציה, ולכן כפתור ההתחברות לא נפתח.</p>" +
+      "<p>" + steps + "</p><div class=\"inapp-actions\"></div>";
+    const actions = box.querySelector(".inapp-actions");
+    if (kind === "android") {
+      const a = document.createElement("a");
+      a.className = "btn primary";
+      a.textContent = "פתיחה ב-Chrome";
+      a.href = "intent://" + url.replace(/^https?:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+      actions.appendChild(a);
+    }
+    const copy = document.createElement("button");
+    copy.type = "button"; copy.className = "btn"; copy.textContent = "העתקת הקישור";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); copy.textContent = "הקישור הועתק ✓"; }
+      catch (e) { window.prompt("העתיקו את הקישור:", url); }
+    };
+    actions.appendChild(copy);
+    $("signedOut").prepend(box);
+  }
+
   function initGoogle() {
+    const inApp = inAppBrowser();
+    if (inApp) showInAppNotice(inApp);
     if (!CFG.googleClientId) {
       // הדגמה: כפתור התחברות מדומה. להוסיף ?owner לכתובת כדי לראות את מצב הניהול
       const b = document.createElement("button");

@@ -172,6 +172,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cchip.dual .loc { display: block; color: var(--loc); font-weight: 700; font-size: 11.5px; }
 .legend .tz-il { color: var(--il); font-weight: 700; }
 .legend .tz-loc { color: var(--loc); font-weight: 700; }
+.inapp {
+  flex-basis: 100%; width: 100%; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px;
+  background: #fdf3e1; border: 1px solid #ecd6a8; color: #6b5427; font-size: 15px; line-height: 1.6;
+}
+.inapp p { margin: 0 0 8px; }
+.inapp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inapp-actions .btn { flex: 1 1 auto; text-align: center; text-decoration: none; }
 .cchip .loc-only { color: var(--loc); font-weight: 700; }
 .tz-toggle {
   display: flex; width: fit-content; max-width: 100%; margin: 0 auto 14px;
