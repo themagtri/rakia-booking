@@ -249,6 +249,12 @@ dl.info a { color: var(--accent-dark); }
 }
 .owner .ag-wa:hover, .ms-list .ag-wa:hover { background: #d6eee1; }
 .ms-list .ag-wa { padding: 7px 14px; font-size: 14px; }
+.ms-acts { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; }
+.ms-mark {
+  font: inherit; font-size: 13px; cursor: pointer; padding: 5px 12px; border-radius: 999px;
+  color: var(--muted); background: transparent; border: 1px solid var(--line);
+}
+.ms-mark:hover { color: var(--text); border-color: var(--accent); }
 @media (max-width: 480px) { .owner .ag-wa span { display: none; } .owner .ag-wa { padding: 6px 9px; } }
 .agenda-empty { text-align: center; margin: 16px 0 4px; }
 .agenda-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 12px; }

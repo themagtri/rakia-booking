@@ -1174,6 +1174,12 @@
   }
 
   function demoMissing(mk) {
+    state.demoMarked = state.demoMarked || {};
+    const r = demoMissingRaw(mk);
+    r.missing = r.missing.filter((p) => !state.demoMarked[mk + "|" + p.email]);
+    return r;
+  }
+  function demoMissingRaw(mk) {
     return { ok: true, month: mk, rosterSize: 36, total: 36, missing: [
       { name: "נועה לוי", phone: "0500000001", email: "noa@example.com", institution: "מוסד א׳", registered: false, cancelled: false },
       { name: "תמר כהן", phone: "0500000002", email: "tamar@example.com", institution: "מוסד א׳", registered: false, cancelled: false },
@@ -1219,20 +1225,61 @@
         body += '<p class="ms-note">מוצגים רק מי שנרשמו בעבר. כדי לראות גם מי שעוד לא נרשם אף פעם, מדביקים את רשימת הסטודנטים בלשונית <b>Students</b> בגיליון.</p>';
       }
       if (L.length) {
-        body += '<ul class="ms-list">' + L.map((p) => {
+        body += '<ul class="ms-list">' + L.map((p, i) => {
           const phone = fixPhone(p.phone);
           const wa = waInviteLink(p, res.month || mk);
           return "<li><div class=\"ms-who\"><b>" + escapeHtml(p.name) + "</b>" +
             (p.cancelled ? '<span class="tag warn">ביטל/ה החודש</span>' : p.registered ? '<span class="tag">נרשם/ה בעבר</span>' : "") +
             "<small>" + (phone ? '<a href="tel:' + escapeHtml(phone.replace(/[^\d+]/g, "")) + '" dir="ltr">' + escapeHtml(phone) + "</a>" : "אין טלפון") +
             (p.institution ? " · " + escapeHtml(p.institution) : "") + "</small></div>" +
+            '<div class="ms-acts">' +
             (wa ? '<a class="ag-wa" href="' + escapeHtml(wa) + '" target="_blank" rel="noopener">' + WA_ICON + "<span>תזכורת</span></a>" : "") +
-            "</li>";
+            '<button type="button" class="ms-mark" data-i="' + i + '" title="סימון שנרשם/ה בדרך אחרת">✓ נרשם/ה</button>' +
+            "</div></li>";
         }).join("") + "</ul>";
       }
     }
     $("modalBody").innerHTML = head(body);
     wire();
+    $("modalBody").querySelectorAll(".ms-mark").forEach((btn) => {
+      btn.onclick = () => markExternal(res.missing[+btn.dataset.i], res.month || mk);
+    });
+  }
+
+  /** סימון ידני: מישהו קבע מפגש בדרך אחרת. שואלים מתי, נרשם בטבלה ויורד מהרשימה */
+  function markExternal(p, mk) {
+    const [y, m] = mk.split("-").map(Number);
+    const first = mk + "-01", last = ymd(y, m, 0);
+    const today = todayStr();
+    const def = today >= first && today <= last ? today : first;
+    modal("סימון שנרשם/ה",
+      "<p><b>" + escapeHtml(p.name) + "</b> קבע/ה מפגש בדרך אחרת (לא דרך האתר)?</p>" +
+      '<p class="muted">המפגש יירשם בטבלת המפגשים ויופיע בדו"ח החודשי, והשם יירד מהרשימה. לא נשלחים אימייל או הזמנה ליומן.</p>' +
+      '<label class="field">תאריך המפגש<input type="date" id="mxDate" value="' + def + '" min="' + first + '" max="' + last + '" required></label>' +
+      '<label class="field">שעה (שעון ישראל)<input type="time" id="mxTime" step="300" required></label>' +
+      '<p class="field-error" id="mxErr" hidden></p>',
+      [
+        { label: "שמירה", primary: true, onClick: async (ev) => {
+          const date = $("mxDate").value, time = $("mxTime").value, err = $("mxErr");
+          err.hidden = true;
+          if (!date || date < first || date > last) { err.textContent = "צריך לבחור תאריך ב" + monthName(mk) + "."; err.hidden = false; return; }
+          if (!/^\d{2}:\d{2}$/.test(time)) { err.textContent = "צריך לבחור שעה."; err.hidden = false; return; }
+          const btn = ev.currentTarget; btn.disabled = true; btn.textContent = "שומרים...";
+          let res;
+          try {
+            if (DEMO) { state.demoMarked = state.demoMarked || {}; state.demoMarked[mk + "|" + p.email] = 1; res = { ok: true }; }
+            else res = await api({ action: "markExternal", idToken: state.user.token, name: p.name, email: p.email, phone: p.phone, date: date, time: time });
+          } catch (e) { res = { ok: false, error: "server" }; }
+          if (!res.ok) {
+            btn.disabled = false; btn.textContent = "שמירה";
+            err.textContent = res.error === "bad_request" ? "צריך לעדכן את קוד השרת כדי להשתמש באפשרות הזו." : errorText(res.error);
+            err.hidden = false; return;
+          }
+          showMissing(mk);
+        } },
+        { label: "חזרה לרשימה", onClick: () => showMissing(mk) }
+      ]);
+    setTimeout(() => $("mxTime").focus(), 50);
   }
 
   /* ===== קביעת מפגש על ידי המנהלת בשביל מישהו אחר ===== */

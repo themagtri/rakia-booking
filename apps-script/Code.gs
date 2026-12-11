@@ -90,6 +90,8 @@ function doPost(e) {
         return json_(ownerBook_(body));
       case 'missing':
         return json_(missing_(body));
+      case 'markExternal':
+        return json_(markExternal_(body));
       case 'addSlots':
         return json_(addSlots_(body));
       case 'removeSlots':
@@ -267,12 +269,13 @@ function missing_(body) {
   const people = participants_();
   const all = allBookings_().filter(b => b.date.slice(0, 7) === mk);
   const keysOf = (email) => {
+    if (email.indexOf('tel:') === 0) return ['p' + email.slice(4)];
     const k = [email];
     if (people[email] && people[email].phone) k.push('p' + phoneKey_(people[email].phone));
     return k;
   };
   const booked = new Set(), cancelled = new Set();
-  all.forEach(b => keysOf(b.email).forEach(k => (b.status === 'active' ? booked : cancelled).add(k)));
+  all.forEach(b => keysOf(b.email).forEach(k => (BOOKED_STATUS_[b.status] ? booked : cancelled).add(k)));
   const registered = new Set();
   Object.keys(people).forEach(em => keysOf(em).forEach(k => registered.add(k)));
 
@@ -295,6 +298,39 @@ function missing_(body) {
   });
   list.sort((a, b) => a.name.localeCompare(b.name, 'he'));
   return { ok: true, month: mk, rosterSize: roster.length, total: candidates.length, missing: list };
+}
+
+// סטטוסים שנחשבים "יש מפגש החודש". external = נקבע מחוץ לאתר וסומן ידנית מרשימת "מי עוד לא נרשם"
+const BOOKED_STATUS_ = { active: true, external: true, late: true, noshow: true };
+
+/** סימון ידני: הסטודנט/ית קבע/ה מפגש בדרך אחרת. נרשמת שורה בטבלת המפגשים (בלי יומן, בלי תזכורות) */
+function markExternal_(body) {
+  const auth = requireOwner_(body);
+  if (auth.error) return { ok: false, error: auth.error };
+  const date = String(body.date || ''), time = String(body.time || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, error: 'invalid' };
+  const name = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!name) return { ok: false, error: 'invalid' };
+  let email = String(body.email || '').trim().toLowerCase();
+  const phone = String(body.phone || '').trim().slice(0, 30);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) email = '';
+  if (!email && !phoneKey_(phone)) return { ok: false, error: 'invalid' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (email && !participants_()[email]) {
+      appendRow_(peopleSheet_(), [email, name, phone, '(סומן ידנית)', new Date()], [0, 1, 2, 3]);
+    }
+    appendRow_(sheet_(), [
+      Utilities.getUuid(), new Date(), email || ('tel:' + phoneKey_(phone)), name, date, time, '', '', 'external',
+      'skip', 'skip', '', 'נקבע מחוץ לאתר (סומן ידנית)'
+    ], [0, 2, 3, 4, 5, 6, 7, 8]);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
 }
 
 /* ================= אימות משתמש Google ================= */
@@ -1020,7 +1056,7 @@ const REPORT = {
 // סטטוסים בגיליון Bookings שנכנסים לדו"ח. אפשר לשנות ידנית בעמודת status:
 //   active = בוצעה · late = ביטול מאוחר (מחויב) · noshow = אי-הגעה (מחויב)
 // מפגש שבוטל (cancelled) לא נכנס לדו"ח. הערות: לכתוב בעמודה M (notes) בגיליון Bookings.
-const REPORT_STATUS_ = { active: 'בוצעה', late: 'ביטול מאוחר (מחויב)', noshow: 'אי-הגעה (מחויב)' };
+const REPORT_STATUS_ = { active: 'בוצעה', external: 'בוצעה', late: 'ביטול מאוחר (מחויב)', noshow: 'אי-הגעה (מחויב)' };
 
 /** להריץ פעם אחת: יוצר את ההפקה החודשית ואת תפריט "דוחות" בגיליון */
 function setupReports() {
