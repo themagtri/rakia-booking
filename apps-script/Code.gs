@@ -32,6 +32,10 @@ const PEOPLE_SHEET = 'Participants';
 const PEOPLE_HEADERS = ['email', 'fullName', 'phone', 'googleName', 'createdAt'];
 
 // המועדים הפתוחים: נפתחים ונסגרים מהאתר במצב ניהול (שעון ישראל)
+// רשימת כל הסטודנטים בתוכנית (מודבקת ידנית), כדי לדעת מי עוד לא נרשם
+const ROSTER_SHEET = 'Students';
+const ROSTER_HEADERS = ['fullName', 'phone', 'email', 'institution'];
+
 const SLOTS_SHEET = 'Slots';
 const SLOTS_HEADERS = ['date', 'time', 'createdAt'];
 
@@ -84,6 +88,8 @@ function doPost(e) {
         return json_(book_(body));
       case 'ownerBook':
         return json_(ownerBook_(body));
+      case 'missing':
+        return json_(missing_(body));
       case 'addSlots':
         return json_(addSlots_(body));
       case 'removeSlots':
@@ -207,6 +213,88 @@ function createBooking_(o) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ================= מי עוד לא נרשם החודש (רק לבעלים) ================= */
+
+function rosterSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(ROSTER_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ROSTER_SHEET);
+    sh.appendRow(ROSTER_HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange('B:B').setNumberFormat('@');
+  }
+  return sh;
+}
+
+/** מספר טלפון להשוואה: 9 הספרות האחרונות, בלי 0 או 972 בהתחלה */
+function phoneKey_(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.indexOf('972') === 0) d = d.slice(3);
+  d = d.replace(/^0+/, '');
+  return d.slice(-9);
+}
+
+function readRoster_() {
+  const values = rosterSheet_().getDataRange().getValues();
+  if (values.length < 2) return [];
+  const head = values[0].map(h => String(h).trim().toLowerCase());
+  const col = (names, fallback) => {
+    for (let i = 0; i < head.length; i++) if (names.some(n => head[i].indexOf(n) >= 0)) return i;
+    return fallback;
+  };
+  const cName = col(['fullname', 'name', 'שם'], 0), cPhone = col(['phone', 'טלפון'], 1),
+    cEmail = col(['email', 'mail', 'מייל', 'דואר'], 2), cInst = col(['institution', 'מוסד'], 3);
+  const out = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const name = String(r[cName] || '').trim();
+    if (!name) continue;
+    out.push({ name: name, phone: String(r[cPhone] || '').trim(), email: String(r[cEmail] || '').trim().toLowerCase(),
+      institution: cInst < r.length ? String(r[cInst] || '').trim() : '' });
+  }
+  return out;
+}
+
+function missing_(body) {
+  const auth = requireOwner_(body);
+  if (auth.error) return { ok: false, error: auth.error };
+  let mk = String(body.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mk)) mk = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM');
+
+  const people = participants_();
+  const all = allBookings_().filter(b => b.date.slice(0, 7) === mk);
+  const keysOf = (email) => {
+    const k = [email];
+    if (people[email] && people[email].phone) k.push('p' + phoneKey_(people[email].phone));
+    return k;
+  };
+  const booked = new Set(), cancelled = new Set();
+  all.forEach(b => keysOf(b.email).forEach(k => (b.status === 'active' ? booked : cancelled).add(k)));
+  const registered = new Set();
+  Object.keys(people).forEach(em => keysOf(em).forEach(k => registered.add(k)));
+
+  const roster = readRoster_();
+  // אם יש רשימת סטודנטים – בודקים אותה. אחרת: כל מי שנרשם פעם ואין לו מפגש החודש.
+  const candidates = roster.length ? roster : Object.keys(people).map(em =>
+    ({ name: people[em].fullName, phone: people[em].phone, email: em, institution: '' }));
+
+  const list = [];
+  candidates.forEach(c => {
+    const keys = [];
+    if (c.email) keys.push(c.email);
+    if (phoneKey_(c.phone)) keys.push('p' + phoneKey_(c.phone));
+    if (keys.some(k => booked.has(k))) return;
+    list.push({
+      name: c.name, phone: c.phone, email: c.email, institution: c.institution,
+      registered: keys.some(k => registered.has(k)),
+      cancelled: keys.some(k => cancelled.has(k))
+    });
+  });
+  list.sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  return { ok: true, month: mk, rosterSize: roster.length, total: candidates.length, missing: list };
 }
 
 /* ================= אימות משתמש Google ================= */
@@ -914,6 +1002,7 @@ function setup() {
   sheet_();
   peopleSheet_();
   slotsSheet_();
+  rosterSheet_();
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('reminderJob').timeBased().everyMinutes(15).create();
   installReportTriggers_();   // דו"ח חודשי ב-1 לחודש + תפריט "דוחות"

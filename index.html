@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=202612111342">
-  <script src="config.js?v=202612111342"></script>
+  <link rel="stylesheet" href="style.css?v=202612112055">
+  <script src="config.js?v=202612112055"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -37,6 +37,12 @@
         <button class="link" id="signOut" type="button">התנתקות</button>
       </div>
     </section>
+
+    <button type="button" class="owner-missing" id="missingBtn" hidden>
+      <span class="om-ic" aria-hidden="true">📋</span>
+      <span class="om-text"><b>מי עוד לא נרשם החודש</b><small>רשימה עם תזכורת בוואטסאפ</small></span>
+      <svg class="om-arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
 
     <section class="card owner" id="ownerPanel" hidden></section>
 
@@ -123,6 +129,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app.js?v=202612111342"></script>
+  <script src="app.js?v=202612112055"></script>
 </body>
 </html>

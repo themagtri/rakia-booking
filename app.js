@@ -378,6 +378,8 @@
   /** "המפגשים שלי" ליום אחד, עם חצים למעבר בין ימים (רק לבעלים) */
   function renderOwner() {
     const box = $("ownerPanel");
+    $("missingBtn").hidden = !state.isOwner;
+    $("missingBtn").onclick = () => showMissing(todayStr().slice(0, 7));
     if (!state.isOwner) { box.hidden = true; return; }
     box.hidden = false;
     const today = todayStr();
@@ -1063,6 +1065,7 @@
 
   function modal(title, bodyHtml, actions) {
     $("modalTitle").textContent = title;
+    $("modal").querySelector(".modal-box").classList.remove("wide");
     $("modalBody").innerHTML = bodyHtml;
     const wrap = $("modalActions");
     wrap.innerHTML = "";
@@ -1152,6 +1155,84 @@
     } finally {
       state.busy = false;
     }
+  }
+
+  /* ===== מי עוד לא נרשם החודש (רק לבעלים) ===== */
+
+  function monthName(mk) { const [y, m] = mk.split("-").map(Number); return fmtMonth(y, m - 1); }
+  function shiftMonth(mk, n) { const [y, m] = mk.split("-").map(Number); return ymd(y, m - 1 + n, 1).slice(0, 7); }
+
+  function waInviteLink(p, mk) {
+    const phone = intlPhone(p.phone);
+    if (!phone) return "";
+    const first = String(p.name || "").trim().split(/\s+/)[0] || "";
+    const site = location.origin + location.pathname.replace(/index\.html$/, "");
+    const msg = "היי " + first + " 🌿\nכאן לורן מתוכנית רקיע. עוד לא נקבע לך מפגש אימון אישי לחודש " +
+      monthName(mk).replace(/\s*\d{4}$/, "") + ".\nאפשר לבחור יום ושעה שנוחים לך כאן:\n" + site +
+      "\n💡 כדאי לפתוח את הקישור בכרום (ולא מתוך וואטסאפ), כדי שההתחברות עם Google תעבוד.\nלורן";
+    return "https://wa.me/" + phone + "?text=" + encodeURIComponent(msg);
+  }
+
+  function demoMissing(mk) {
+    return { ok: true, month: mk, rosterSize: 36, total: 36, missing: [
+      { name: "נועה לוי", phone: "0500000001", email: "noa@example.com", institution: "מוסד א׳", registered: false, cancelled: false },
+      { name: "תמר כהן", phone: "0500000002", email: "tamar@example.com", institution: "מוסד א׳", registered: false, cancelled: false },
+      { name: "שירה מזרחי", phone: "500000003", email: "shira@example.com", institution: "מוסד ב׳", registered: true, cancelled: true },
+      { name: "יעל אברהם", phone: "0500000004", email: "yael@example.com", institution: "", registered: false, cancelled: false }
+    ] };
+  }
+
+  async function showMissing(mk) {
+    const head = (extra) =>
+      '<div class="ms-head"><button type="button" class="nav" id="msPrev" aria-label="החודש הקודם">' +
+      '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      "<b>" + monthName(mk) + "</b>" +
+      '<button type="button" class="nav" id="msNext" aria-label="החודש הבא">' +
+      '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>' +
+      (extra || "");
+    const wire = () => {
+      $("msPrev").onclick = () => showMissing(shiftMonth(mk, -1));
+      $("msNext").onclick = () => showMissing(shiftMonth(mk, 1));
+    };
+    modal("מי עוד לא נרשם", head('<p class="muted center"><span class="spin"></span> טוענים את הרשימה...</p>'),
+      [{ label: "סגירה", onClick: closeModal }]);
+    $("modal").querySelector(".modal-box").classList.add("wide");
+    wire();
+
+    let res;
+    try {
+      res = DEMO ? demoMissing(mk) : await api({ action: "missing", idToken: state.user.token, month: mk });
+    } catch (e) { res = { ok: false, error: "server" }; }
+    if ($("modal").hidden || !$("msPrev")) return;   // נסגר בינתיים
+
+    let body;
+    if (!res.ok) {
+      body = '<p class="field-error">' + (res.error === "bad_request"
+        ? "צריך לעדכן את קוד השרת כדי להשתמש באפשרות הזו."
+        : errorText(res.error)) + "</p>";
+    } else {
+      const L = res.missing || [];
+      body = '<p class="ms-sum">' + (L.length
+        ? "<b>" + L.length + "</b> עוד לא נרשמו" + (res.total ? " מתוך " + res.total : "")
+        : "כולם נרשמו החודש 🎉") + "</p>";
+      if (!res.rosterSize) {
+        body += '<p class="ms-note">מוצגים רק מי שנרשמו בעבר. כדי לראות גם מי שעוד לא נרשם אף פעם, מדביקים את רשימת הסטודנטים בלשונית <b>Students</b> בגיליון.</p>';
+      }
+      if (L.length) {
+        body += '<ul class="ms-list">' + L.map((p) => {
+          const phone = fixPhone(p.phone);
+          const wa = waInviteLink(p, res.month || mk);
+          return "<li><div class=\"ms-who\"><b>" + escapeHtml(p.name) + "</b>" +
+            (p.cancelled ? '<span class="tag warn">ביטל/ה החודש</span>' : p.registered ? '<span class="tag">נרשם/ה בעבר</span>' : "") +
+            "<small>" + (phone ? '<a href="tel:' + escapeHtml(phone.replace(/[^\d+]/g, "")) + '" dir="ltr">' + escapeHtml(phone) + "</a>" : "אין טלפון") +
+            (p.institution ? " · " + escapeHtml(p.institution) : "") + "</small></div>" +
+            (wa ? '<a class="ag-wa" href="' + escapeHtml(wa) + '" target="_blank" rel="noopener">' + WA_ICON + "<span>תזכורת</span></a>" : "") +
+            "</li>";
+        }).join("") + "</ul>";
+      }
+    }
+    $("modalBody").innerHTML = head(body);
+    wire();
   }
 
   /* ===== קביעת מפגש על ידי המנהלת בשביל מישהו אחר ===== */
