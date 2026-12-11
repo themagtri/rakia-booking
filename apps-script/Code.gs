@@ -65,9 +65,10 @@ function doPost(e) {
         };
         if (user.email === ownerEmail_()) {
           // תצוגת בעלים: כל המפגשים הקרובים
-          const now = Date.now();
+          // כל המפגשים מהיום והלאה (לפי שעון ישראל) – כולל מפגשים של היום שכבר הסתיימו
+          const todayIL = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd');
           res.isOwner = true;
-          res.all = active.filter(b => slotStart_(b.date, b.time).getTime() > now - 3600000)
+          res.all = active.filter(b => b.date >= todayIL)
             .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
             .map(b => ({
               name: b.name, email: b.email, phone: people[b.email] ? people[b.email].phone : '',
@@ -863,14 +864,21 @@ function reminderJob() {
     if (start < now) return;
 
     // אם מחקת את האירוע ישירות מהיומן – משחררים את המועד
+    // רק כשהיומן אומר בוודאות שהאירוע נמחק. תקלה זמנית של Google לא מבטלת מפגש.
     let gone = false;
     try {
       const ev = Calendar.Events.get(CONFIG.CALENDAR_ID, b.eventId);
       gone = ev.status === 'cancelled';
-    } catch (err) { gone = true; }
+    } catch (err) {
+      const msg = String(err && err.message || err);
+      gone = /not\s*found|deleted|\b404\b|\b410\b/i.test(msg);
+      if (!gone) { console.warn('בדיקת יומן נכשלה זמנית, מדלגים: ' + b.email + ' ' + b.date + ' ' + b.time + ' · ' + msg); return; }
+    }
     if (gone) {
       sh.getRange(b.row, COL.status).setValue('cancelled');
       sh.getRange(b.row, COL.cancelledAt).setValue(new Date());
+      const note = sh.getRange(b.row, 13);
+      note.setValue((note.getValue() ? note.getValue() + ' · ' : '') + 'בוטל אוטומטית: האירוע נמחק מהיומן');
       sendCancellation_(b);
       return;
     }

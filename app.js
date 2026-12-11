@@ -132,7 +132,8 @@
   /** כל השעות שמוצגות ביום: מועדים פתוחים, ולבעלים גם כל מפגש שנקבע (גם אם המועד שלו כבר לא ברשימת הפתוחים) */
   function dayTimes(dateStr) {
     const set = new Set(freeTimes(dateStr));
-    if (state.isOwner) state.all.forEach((b) => { if (b.date === dateStr && isFuture(b.date, b.time)) set.add(b.time); });
+    // לבעלים: כל מפגש שנקבע ביום הזה, גם אם כבר התחיל או הסתיים היום
+    if (state.isOwner) state.all.forEach((b) => { if (b.date === dateStr) set.add(b.time); });
     return Array.from(set).sort();
   }
 
@@ -401,8 +402,10 @@
     } else {
       html += '<ul class="agenda">' + dayList.map((b) => {
         const phone = fixPhone(b.phone);
-        return '<li class="upcoming" data-d="' + b.date + '" data-t="' + b.time + '" tabindex="0" role="button" title="פרטים וביטול">' +
-          '<span class="ag-time"><b>' + b.time + "</b>" + (same ? "" : "<small>" + localTime(b.date, b.time) + " אצלך</small>") + "</span>" +
+        const done = !isFuture(b.date, b.time);
+        return '<li class="upcoming' + (done ? " past" : "") + '" data-d="' + b.date + '" data-t="' + b.time + '" tabindex="0" role="button" title="פרטים וביטול">' +
+          '<span class="ag-time"><b>' + b.time + "</b>" + (same ? "" : "<small>" + localTime(b.date, b.time) + " אצלך</small>") +
+          (done ? '<em class="ag-done">התחיל</em>' : "") + "</span>" +
           '<span class="ag-who"><strong>' + escapeHtml(b.name) + "</strong>" +
           "<small>" + escapeHtml(b.email) + (phone ? ' · <a href="tel:' + escapeHtml(phone.replace(/[^\d+]/g, "")) + '" dir="ltr">' + escapeHtml(phone) + "</a>" : "") + "</small></span>" +
           '<span class="ag-actions">' +
@@ -539,7 +542,7 @@
             ilHtml(c.t) + locHtml(c.t) + "</button>";
         } else {
           const name = c.b ? escapeHtml(c.b.name.split(" ")[0]) : "";
-          html += '<button type="button" class="cchip booked' + (dual ? " dual" : "") + '" data-t="' + c.t + '" tabindex="-1" title="' +
+          html += '<button type="button" class="cchip booked' + (dual ? " dual" : "") + (isFuture(ds, c.t) ? "" : " past") + '" data-t="' + c.t + '" tabindex="-1" title="' +
             (c.b ? escapeHtml(c.b.name) : "") + '">' + ilHtml(c.t) + (name ? " <b>" + name + "</b>" : "") + locHtml(c.t) + "</button>";
         }
       });
